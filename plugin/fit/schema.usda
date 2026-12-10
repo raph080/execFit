@@ -1,0 +1,319 @@
+#usda 1.0
+(
+    "Fit rigging schemas"
+    subLayers = [
+        @execIr/schema.usda@
+    ]
+)
+
+def "GLOBAL" (
+    customData = {
+        string libraryName = "fit"
+        string libraryPath = "fit"
+        string libraryPrefix = ""
+        bool skipCodeGeneration = true
+    }
+)
+{
+}
+
+# ---------------------------------------------------------------------------
+# Skeleton
+
+class "FitSkelJointAPI" (
+    doc = "On an IrJointScope, makes it a joint of the Skeleton."
+    inherits = </APISchemaBase>
+    customData = {
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    uniform token fit:skel:joint = "" (
+        doc = """
+        The joint's token in the Skeleton's joints, such as "Hip/Spine_L3".
+        """
+    )
+}
+
+class FitSkelAnimation "FitSkelAnimation" (
+    doc = """
+    What a SkelAnimation holds, computed: every joint's transform in its parent
+    joint.
+    """
+    inherits = </Typed>
+)
+{
+    rel in:jointScopes (
+        doc = """
+        The joint scopes with FitSkelJointAPI, one per joint of the Skeleton.
+        """
+    )
+    token[] in:joints = [] (
+        doc = """
+        The order to write the joints in. Connected to the SkelAnimation's
+        joints.
+        """
+    )
+    float3[] out:translations = [] (
+        doc = "Every joint's local translation."
+    )
+    quatf[] out:rotations = [] (
+        doc = "Every joint's local rotation."
+    )
+    half3[] out:scales = [] (
+        doc = "Every joint's local scale."
+    )
+}
+
+# ---------------------------------------------------------------------------
+# Limbs: IK, and what an IK handle follows
+
+class FitIkController "FitIkController" (
+    doc = """
+    Two-bone IK: lays the end bone's effector on the target, place and turn.
+    Invertible.
+    """
+    inherits = </IrController>
+)
+{
+    matrix4d upperIn:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The upper bone as FK poses it. Connected to its FK controller's
+        out:space.
+        """
+    )
+    matrix4d lowerIn:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The lower bone as FK poses it. Connected to its FK controller's
+        out:space.
+        """
+    )
+    matrix4d endIn:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The end bone (a hand, a foot) as FK poses it. Always connected, through
+        no switch.
+        """
+    )
+    matrix4d effectorIn:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The effector the end bone carries (a hand's grip, a foot's sole), as FK
+        poses it.
+        """
+    )
+    matrix4d target:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        Where the effector must go and how it turns, scale left out. Connected
+        to the IK handle.
+        """
+    )
+    matrix4d out:upperSpace = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = "The upper bone, posed so that the effector reaches the target."
+    )
+    matrix4d out:lowerSpace = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = "The lower bone, posed so that the effector reaches the target."
+    )
+    matrix4d out:endSpace = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The end bone, at the end of the lower bone, turned as the target is.
+        """
+    )
+}
+
+class FitFollow "FitFollow" (
+    doc = """
+    A prim's computed world transform, as a space a rig can be connected to.
+    """
+    inherits = </Typed>
+)
+{
+    rel in:target (
+        doc = """
+        One Xformable prim, for the whole shot. None: the world's origin.
+        """
+    )
+    matrix4d out:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = "The target's world transform."
+    )
+}
+
+# ---------------------------------------------------------------------------
+# Helper bones
+
+class FitAim "FitAim" (
+    doc = """
+    A helper bone that rides its parent, unscaled, and aims its y axis at a
+    point the target carries.
+    """
+    inherits = </Typed>
+)
+{
+    matrix4d in:restSpace = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = "The helper's rest. Connected to its joint scope's rest:space."
+    )
+    matrix4d parentIn:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The parent bone, posed. Connected to its joint scope's posed:space.
+        """
+    )
+    matrix4d parentIn:restSpace = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The parent bone's rest. Connected to its joint scope's rest:space.
+        """
+    )
+    matrix4d targetIn:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The target bone, posed. Connected to its joint scope's posed:space.
+        """
+    )
+    matrix4d targetIn:restSpace = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The target bone's rest. Connected to its joint scope's rest:space.
+        """
+    )
+    double3 in:point = (0, 0, 0) (
+        doc = """
+        The point to aim at, in the rest pose (world), carried by the target.
+        """
+    )
+    bool in:stretch = 0 (
+        doc = """
+        Also stretch along y by distance / in:length, unless in:length is 0.
+        """
+    )
+    double in:length = 1 (
+        doc = "The rest length the stretch is measured against."
+    )
+    bool in:volume = 0 (
+        doc = """
+        Keep the volume when stretching: scale across by sqrt((in:length /
+        distance) ** in:bulge).
+        """
+    )
+    double in:bulge = 1 (
+        doc = "How strongly the volume is kept."
+    )
+    matrix4d out:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = "The helper, posed."
+    )
+}
+
+class FitBlend "FitBlend" (
+    doc = """
+    A helper bone that rides its parent and takes a fraction of the target's
+    rotation in its parent.
+    """
+    inherits = </Typed>
+)
+{
+    matrix4d in:restSpace = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = "The helper's rest. Connected to its joint scope's rest:space."
+    )
+    matrix4d parentIn:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The parent bone, posed. Connected to its joint scope's posed:space.
+        """
+    )
+    matrix4d parentIn:restSpace = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The parent bone's rest. Connected to its joint scope's rest:space.
+        """
+    )
+    matrix4d targetIn:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The target bone, posed. Connected to its joint scope's posed:space.
+        """
+    )
+    matrix4d targetIn:restSpace = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The target bone's rest. Connected to its joint scope's rest:space.
+        """
+    )
+    matrix4d targetParentIn:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The bone above the target, posed. Connected to its joint scope's
+        posed:space.
+        """
+    )
+    matrix4d targetParentIn:restSpace = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = """
+        The bone above the target, at rest. Connected to its joint scope's
+        rest:space.
+        """
+    )
+    matrix3d in:targetRest = ( (1, 0, 0), (0, 1, 0), (0, 0, 1) ) (
+        doc = """
+        The target's rest rotation in the frame the rule was authored in, where
+        the fraction is taken.
+        """
+    )
+    double in:influence = 1 (
+        doc = "The fraction of the target's rotation to take, 0 to 1."
+    )
+    matrix4d out:space = (
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)) (
+        doc = "The helper, posed."
+    )
+}
+
+# ---------------------------------------------------------------------------
+# Muscle activation
+
+class "FitMuscleAPI" (
+    doc = """
+    On a GeomSubset, makes it a muscle or a border line, lit by its most active
+    connected curve.
+    """
+    inherits = </APISchemaBase>
+    customData = {
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    double fit:muscle:activation = 0 (
+        doc = """
+        Connected to this muscle's or line's activation curves: 0 none, 1 hard,
+        clamped to 0..1.
+        """
+    )
+}
+
+class FitMuscleActivation "FitMuscleActivation" (
+    doc = """
+    What a geometry's primvars:muscleActivation holds, computed: each muscle's
+    activation on its elements.
+    """
+    inherits = </Typed>
+)
+{
+    rel in:items (
+        doc = "The geometry's GeomSubsets with FitMuscleAPI."
+    )
+    rel in:counts (
+        doc = "The geometry's faceVertexCounts or curveVertexCounts attribute."
+    )
+    float[] out:muscleActivation = [] (
+        doc = "One value per face or curve, 0 where nothing covers it."
+    )
+}

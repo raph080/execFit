@@ -1,0 +1,18 @@
+#usda 1.0
+(
+    defaultPrim = "Figure"
+    doc = "The shot: every layer, strongest first. Open this one."
+    endTimeCode = 80
+    framesPerSecond = 24
+    metersPerUnit = 1
+    startTimeCode = 0
+    subLayers = [
+        @./anim.usda@,
+        @./cam.usda@,
+        @./rig.usda@,
+        @./look.usda@,
+        @./geo.usda@
+    ]
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)

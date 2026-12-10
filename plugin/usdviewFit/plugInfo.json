@@ -1,0 +1,16 @@
+{
+    "Plugins": [
+        {
+            "Type": "python",
+            "Name": "usdviewFit",
+            "Info": {
+                "Types": {
+                    "usdviewFit.FitPluginContainer": {
+                        "bases": ["pxr.Usdviewq.plugin.PluginContainer"],
+                        "displayName": "Fit"
+                    }
+                }
+            }
+        }
+    ]
+}

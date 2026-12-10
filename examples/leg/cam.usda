@@ -1,0 +1,16 @@
+#usda 1.0
+(
+    defaultPrim = "Cam"
+    doc = "The shot's camera: only its lens, posed by the rig from the animation."
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Cam"
+{
+    def Camera "Camera"
+    {
+        float2 clippingRange = (0.05, 100)
+        float focalLength = 35
+    }
+}

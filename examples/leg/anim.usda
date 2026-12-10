@@ -1,0 +1,133 @@
+#usda 1.0
+(
+    defaultPrim = "Figure"
+    doc = "A hamstring curl (FK), then a squat with the ankle planted (IK), as control curves only; frame 80 loops to 0."
+    endTimeCode = 80
+    framesPerSecond = 24
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+over "Figure"
+{
+    over "Rig"
+    {
+        over "Controls"
+        {
+            over "Leg_Upper"
+            {
+                # FK for the curl, IK for the squat; the leg is straight at 36, where both agree.
+                token avars:switch.timeSamples = {
+                    0: "rig1",
+                    36: "rig2",
+                }
+
+                # The curl: the thigh tips back a little, ahead of the knee.
+                double avars:rx.spline = {
+                    bezier,
+                    6: 0; pre (0, 0); post curve (5, 0),
+                    16: 8; pre (5, 0); post curve (3, 0),
+                    22: 8; pre (3, 0); post curve (5, 0),
+                    32: 0; pre (5, 0); post curve (0, 0),
+                }
+
+                # The squat: the hip goes 27 cm down and 14 cm back, holds, and comes back up.
+                double avars:ty.spline = {
+                    bezier,
+                    40: 0; pre (0, 0); post curve (7, 0),
+                    54: -0.27; pre (7, 0); post curve (2, 0),
+                    58: -0.27; pre (2, 0); post curve (8, 0),
+                    74: 0; pre (8, 0); post curve (0, 0),
+                }
+
+                double avars:tz.spline = {
+                    bezier,
+                    40: 0; pre (0, 0); post curve (7, 0),
+                    54: -0.14; pre (7, 0); post curve (2, 0),
+                    58: -0.14; pre (2, 0); post curve (8, 0),
+                    74: 0; pre (8, 0); post curve (0, 0),
+                }
+
+                over "Leg_Lower"
+                {
+                    # The curl: the knee folds to 110 degrees, holds, and comes back down.
+                    double avars:rx.spline = {
+                        bezier,
+                        7: 0; pre (0, 0); post curve (5.5, 0),
+                        18: 110; pre (5.5, 0); post curve (2, 0),
+                        22: 110; pre (2, 0); post curve (6, 0),
+                        34: 0; pre (6, 0); post curve (0, 0),
+                    }
+                }
+            }
+
+            # The hamstrings curl the knee; in the squat the quadriceps lift, the calves and hamstrings help.
+            over "MuscleActivation"
+            {
+                double avars:quadriceps.spline = {
+                    bezier,
+                    40: 0; pre (0, 0); post curve (7, 0),
+                    54: 0.7; pre (7, 0); post curve (2, 0),
+                    58: 1; pre (2, 0); post curve (8, 0),
+                    74: 0; pre (8, 0); post curve (0, 0),
+                }
+
+                double avars:hamstrings.spline = {
+                    bezier,
+                    6: 0; pre (0, 0); post curve (6, 0),
+                    18: 1; pre (6, 0); post curve (2, 0),
+                    22: 1; pre (2, 0); post curve (6, 0),
+                    34: 0; pre (6, 0); post curve (3, 0),
+                    40: 0; pre (3, 0); post curve (8, 0),
+                    56: 0.3; pre (8, 0); post curve (9, 0),
+                    74: 0; pre (9, 0); post curve (0, 0),
+                }
+
+                double avars:calves.spline = {
+                    bezier,
+                    6: 0; pre (0, 0); post curve (6, 0),
+                    18: 0.4; pre (6, 0); post curve (2, 0),
+                    22: 0.4; pre (2, 0); post curve (6, 0),
+                    34: 0; pre (6, 0); post curve (3, 0),
+                    40: 0; pre (3, 0); post curve (8, 0),
+                    56: 0.5; pre (8, 0); post curve (9, 0),
+                    74: 0; pre (9, 0); post curve (0, 0),
+                }
+            }
+        }
+    }
+}
+
+# Where the ground lies: at the origin, under the ankle.
+over "Ground"
+{
+    matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+    uniform token[] xformOpOrder = ["xformOp:transform"]
+}
+
+# The camera. On the leg's outer side, in front of it, looking down 12 degrees.
+over "Cam"
+{
+    # The same pose as a matrix, for the default light of usdview and usdrecord (rows: x, y, z axes, then position).
+    over "Camera"
+    {
+        matrix4d xformOp:transform = ( (0.5736, 0, -0.8192, 0), (-0.1703, 0.9781, -0.1193, 0), (0.8013, 0.2079, 0.561, 0), (1.5224, 0.755, 1.016, 1) )
+    }
+
+    over "Rig"
+    {
+        over "Controls"
+        {
+            over "Camera"
+            {
+                double avars:rx = -12
+                double avars:ry = 55
+                double avars:tx = 1.5224
+                double avars:ty = 0.755
+                double avars:tz = 1.016
+            }
+        }
+    }
+}

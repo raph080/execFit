@@ -1,0 +1,69 @@
+#usda 1.0
+(
+    defaultPrim = "Figure"
+    doc = "The skin's material: it colours by primvars:muscleActivation, which the rig computes."
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+over "Figure"
+{
+    over "Geo"
+    {
+        over "Body"
+        {
+            over "Skin" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </Figure/Materials/Skin>
+            }
+        }
+    }
+
+    def Scope "Materials"
+    {
+        # restColor at activation 0, color at activation 1.
+        def Material "Skin"
+        {
+            color3f inputs:restColor = (0.016, 0.019, 0.028)
+            color3f inputs:color = (1, 0.451, 0.063)
+            token outputs:mtlx:surface.connect = </Figure/Materials/Skin/Surface.outputs:surface>
+            token outputs:surface.connect = </Figure/Materials/Skin/Preview.outputs:surface>
+
+            def Shader "Activation"
+            {
+                uniform token info:id = "ND_geompropvalue_float"
+                string inputs:geomprop = "muscleActivation"
+                float inputs:default = 0
+                float outputs:out
+            }
+
+            def Shader "Colour"
+            {
+                uniform token info:id = "ND_mix_color3"
+                color3f inputs:bg.connect = </Figure/Materials/Skin.inputs:restColor>
+                color3f inputs:fg.connect = </Figure/Materials/Skin.inputs:color>
+                float inputs:mix.connect = </Figure/Materials/Skin/Activation.outputs:out>
+                color3f outputs:out
+            }
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "ND_UsdPreviewSurface_surfaceshader"
+                color3f inputs:diffuseColor.connect = </Figure/Materials/Skin/Colour.outputs:out>
+                float inputs:roughness = 0.8
+                token outputs:surface
+            }
+
+            # For renderers without MaterialX: the colour at rest.
+            def Shader "Preview"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.016, 0.019, 0.028)
+                float inputs:roughness = 0.8
+                token outputs:surface
+            }
+        }
+    }
+}

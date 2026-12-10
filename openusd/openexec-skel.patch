@@ -1,0 +1,556 @@
+Patch to OpenUSD v26.11.1 (Pixar Animation Studios, Tomorrow Open Source Technology License 1.0).
+Modified by the ExecFit project; these changes are not part of OpenUSD.
+
+What it changes, all in pxr/usdImaging/usdExecImaging:
+- new skelAnimationPrimAdapter: Hydra draws the skeleton pose OpenExec computes
+- new gprimPrimAdapter: Hydra draws primvars OpenExec computes on a shape (the muscle colours)
+- adapterRegistry, request, requestAccessorInterface, computedDataSource, CMakeLists.txt: wiring for both
+
+Applied by openusd/CMakeLists.txt with git apply, which ignores this text above the first diff.
+
+diff --git a/pxr/usdImaging/usdExecImaging/CMakeLists.txt b/pxr/usdImaging/usdExecImaging/CMakeLists.txt
+--- a/pxr/usdImaging/usdExecImaging/CMakeLists.txt
++++ b/pxr/usdImaging/usdExecImaging/CMakeLists.txt
+@@ -20,6 +20,8 @@
+         usd
+         usdGeom
+         usdImaging
++        usdSkel
++        usdSkelImaging
+         vt
+ 
+     PUBLIC_CLASSES
+@@ -36,9 +38,11 @@
+         adapterRegistry
+         debugCodes
+         geomXformablePrimAdapter
++        gprimPrimAdapter
+         irXformablePrimAdapter
+         request
+         requestBuilder
++        skelAnimationPrimAdapter
+         stageSceneIndex
+ 
+     PRIVATE_HEADERS
+diff --git a/pxr/usdImaging/usdExecImaging/adapterRegistry.cpp b/pxr/usdImaging/usdExecImaging/adapterRegistry.cpp
+--- a/pxr/usdImaging/usdExecImaging/adapterRegistry.cpp
++++ b/pxr/usdImaging/usdExecImaging/adapterRegistry.cpp
+@@ -7,12 +7,16 @@
+ #include "pxr/usdImaging/usdExecImaging/adapterRegistry.h"
+ 
+ #include "pxr/usdImaging/usdExecImaging/geomXformablePrimAdapter.h"
++#include "pxr/usdImaging/usdExecImaging/gprimPrimAdapter.h"
+ #include "pxr/usdImaging/usdExecImaging/irXformablePrimAdapter.h"
+ #include "pxr/usdImaging/usdExecImaging/primAdapterInterface.h"
++#include "pxr/usdImaging/usdExecImaging/skelAnimationPrimAdapter.h"
+ 
+ #include "pxr/base/tf/envSetting.h"
+ #include "pxr/exec/execIr/xformable.h"
++#include "pxr/usd/usdGeom/gprim.h"
+ #include "pxr/usd/usdGeom/xformable.h"
++#include "pxr/usd/usdSkel/animation.h"
+ 
+ PXR_NAMESPACE_OPEN_SCOPE
+ 
+@@ -25,6 +29,17 @@
+     "xformOpOrder. Users can disable this setting if they want to keep "
+     "drawing Xformable prims according to their complete list of xformOps.");
+ 
++TF_DEFINE_ENV_SETTING(
++    USDEXECIMAGING_ENABLE_USDGEOM_GPRIM_PRIMVARS_ADAPTER, true,
++    "Enables imaging of the primvars of UsdGeomGprim prims that have a "
++    "connection according to their values as computed by OpenExec.");
++
++TF_DEFINE_ENV_SETTING(
++    USDEXECIMAGING_ENABLE_USDSKEL_ANIMATION_ADAPTER, true,
++    "Enables imaging of UsdSkelAnimation prims according to the values of "
++    "their translations, rotations and scales attributes as computed by "
++    "OpenExec.");
++
+ UsdExecImagingPrimAdapterInterface *
+ UsdExecImaging_AdapterRegistry::GetPrimAdapter(const UsdPrim &prim)
+ {
+@@ -35,8 +50,29 @@
+     static const bool enableUsdGeomXformableAdapter =
+         TfGetEnvSetting(USDEXECIMAGING_ENABLE_USDGEOM_XFORMABLE_ADAPTER);
+ 
++    static const bool enableUsdGeomGprimPrimvarsAdapter =
++        TfGetEnvSetting(USDEXECIMAGING_ENABLE_USDGEOM_GPRIM_PRIMVARS_ADAPTER);
++
++    // A Gprim with connected primvars: its transform and those primvars.
++    if (prim.IsA<UsdGeomGprim>() && enableUsdGeomXformableAdapter &&
++        enableUsdGeomGprimPrimvarsAdapter &&
++        UsdExecImaging_GprimPrimAdapter::HasConnectedPrimvars(prim)) {
++        using Adapter = UsdExecImaging_GprimPrimAdapter;
++        static Adapter adapter;
++        return &adapter;
++    }
++
+     if (prim.IsA<UsdGeomXformable>() && enableUsdGeomXformableAdapter) {
+         using Adapter = UsdExecImaging_GeomXformablePrimAdapter;
++        static Adapter adapter;
++        return &adapter;
++    }
++
++    static const bool enableUsdSkelAnimationAdapter =
++        TfGetEnvSetting(USDEXECIMAGING_ENABLE_USDSKEL_ANIMATION_ADAPTER);
++
++    if (prim.IsA<UsdSkelAnimation>() && enableUsdSkelAnimationAdapter) {
++        using Adapter = UsdExecImaging_SkelAnimationPrimAdapter;
+         static Adapter adapter;
+         return &adapter;
+     }
+diff --git a/pxr/usdImaging/usdExecImaging/computedDataSource.cpp b/pxr/usdImaging/usdExecImaging/computedDataSource.cpp
+--- a/pxr/usdImaging/usdExecImaging/computedDataSource.cpp
++++ b/pxr/usdImaging/usdExecImaging/computedDataSource.cpp
+@@ -28,6 +28,14 @@
+     VtValue GetComputedValue(const UsdExecImagingValueKey &valueKey) override {
+         return {};
+     }
++
++    bool HasValueKey(const UsdExecImagingValueKey &valueKey) const override {
++        return false;
++    }
++
++    UsdStageConstPtr GetStage() const override {
++        return {};
++    }
+ };
+ 
+ } // anonymous namespace
+diff --git a/pxr/usdImaging/usdExecImaging/gprimPrimAdapter.cpp b/pxr/usdImaging/usdExecImaging/gprimPrimAdapter.cpp
+new file mode 100644
+--- /dev/null
++++ b/pxr/usdImaging/usdExecImaging/gprimPrimAdapter.cpp
+@@ -0,0 +1,161 @@
++//
++// Copyright 2026 Pixar
++//
++// Licensed under the terms set forth in the LICENSE.txt file available at
++// https://openusd.org/license.
++//
++#include "pxr/usdImaging/usdExecImaging/gprimPrimAdapter.h"
++
++#include "pxr/usdImaging/usdExecImaging/computedDataSource.h"
++#include "pxr/usdImaging/usdExecImaging/geomXformablePrimAdapter.h"
++#include "pxr/usdImaging/usdExecImaging/requestAccessorInterface.h"
++#include "pxr/usdImaging/usdExecImaging/requestBuilderInterface.h"
++#include "pxr/usdImaging/usdExecImaging/valueKey.h"
++
++#include "pxr/exec/exec/builtinComputations.h"
++#include "pxr/imaging/hd/dataSource.h"
++#include "pxr/imaging/hd/dataSourceLocator.h"
++#include "pxr/imaging/hd/overlayContainerDataSource.h"
++#include "pxr/imaging/hd/primvarSchema.h"
++#include "pxr/imaging/hd/primvarsSchema.h"
++#include "pxr/imaging/hd/retainedDataSource.h"
++#include "pxr/usd/usd/prim.h"
++#include "pxr/usd/usd/stage.h"
++#include "pxr/usd/usdGeom/primvar.h"
++#include "pxr/usd/usdGeom/primvarsAPI.h"
++#include "pxr/usdImaging/usdImaging/primvarUtils.h"
++
++#include <vector>
++
++PXR_NAMESPACE_OPEN_SCOPE
++
++// The Xformable adapter images the Gprim's transform.
++static const UsdExecImaging_GeomXformablePrimAdapter &
++_GetXformableAdapter()
++{
++    static const UsdExecImaging_GeomXformablePrimAdapter adapter;
++    return adapter;
++}
++
++// The primvars of prim whose attribute has an authored connection.
++static std::vector<UsdGeomPrimvar>
++_GetConnectedPrimvars(const UsdPrim &prim)
++{
++    std::vector<UsdGeomPrimvar> result;
++    for (const UsdGeomPrimvar &primvar :
++            UsdGeomPrimvarsAPI(prim).GetPrimvars()) {
++        if (primvar.GetAttr().HasAuthoredConnections()) {
++            result.push_back(primvar);
++        }
++    }
++    return result;
++}
++
++static UsdExecImagingValueKey
++_GetValueKey(const UsdGeomPrimvar &primvar)
++{
++    return UsdExecImagingValueKey(
++        primvar.GetAttr().GetPath(), ExecBuiltinComputations->computeValue);
++}
++
++bool
++UsdExecImaging_GprimPrimAdapter::HasConnectedPrimvars(const UsdPrim &prim)
++{
++    for (const UsdGeomPrimvar &primvar :
++            UsdGeomPrimvarsAPI(prim).GetPrimvars()) {
++        if (primvar.GetAttr().HasAuthoredConnections()) {
++            return true;
++        }
++    }
++    return false;
++}
++
++void
++UsdExecImaging_GprimPrimAdapter::BuildRequest(
++    const UsdPrim &prim,
++    UsdExecImagingRequestBuilderInterface &requestBuilder) const
++{
++    _GetXformableAdapter().BuildRequest(prim, requestBuilder);
++
++    // The computed value of each connected primvar.
++    for (const UsdGeomPrimvar &primvar : _GetConnectedPrimvars(prim)) {
++        requestBuilder.AddValueKey(primvar.GetAttr());
++    }
++}
++
++HdContainerDataSourceHandle
++UsdExecImaging_GprimPrimAdapter::GetPrimData(
++    const SdfPath &primPath,
++    const UsdExecImagingRequestAccessorInterfaceSharedPtr &requestAccessor)
++        const
++{
++    const HdContainerDataSourceHandle xformData =
++        _GetXformableAdapter().GetPrimData(primPath, requestAccessor);
++
++    const UsdStageConstPtr stage = requestAccessor->GetStage();
++    const UsdPrim prim = stage ? stage->GetPrimAtPath(primPath) : UsdPrim();
++    if (!prim) {
++        return xformData;
++    }
++
++    // Produce a data source conforming to HdPrimvarsSchema that holds the
++    // connected primvars of the request (a connection authored since the
++    // request was built is not in it).
++    TfTokenVector names;
++    std::vector<HdDataSourceBaseHandle> primvars;
++    for (const UsdGeomPrimvar &primvar : _GetConnectedPrimvars(prim)) {
++        const UsdExecImagingValueKey valueKey = _GetValueKey(primvar);
++        if (!requestAccessor->HasValueKey(valueKey)) {
++            continue;
++        }
++        const TfToken role =
++            UsdImagingUsdToHdRole(primvar.GetAttr().GetRoleName());
++        names.push_back(primvar.GetPrimvarName());
++        primvars.push_back(
++            HdPrimvarSchema::Builder()
++                .SetPrimvarValue(
++                    UsdExecImagingComputedSampledDataSource::New(
++                        requestAccessor, valueKey))
++                .SetInterpolation(
++                    HdPrimvarSchema::BuildInterpolationDataSource(
++                        UsdImagingUsdToHdInterpolationToken(
++                            primvar.GetInterpolation())))
++                .SetRole(role.IsEmpty()
++                    ? nullptr
++                    : HdPrimvarSchema::BuildRoleDataSource(role))
++                .Build());
++    }
++    if (names.empty()) {
++        return xformData;
++    }
++
++    return HdOverlayContainerDataSource::New(
++        xformData,
++        HdRetainedContainerDataSource::New(
++            HdPrimvarsSchema::GetSchemaToken(),
++            HdRetainedContainerDataSource::New(
++                names.size(), names.data(), primvars.data())));
++}
++
++void
++UsdExecImaging_GprimPrimAdapter::InvalidatePrimData(
++    const SdfPath &primPath,
++    const UsdExecImagingValueKey &valueKey,
++    HdDataSourceLocatorSet *const invalidLocators) const
++{
++    // A primvar's value key is provided by its attribute, the transform's by
++    // the prim.
++    if (valueKey.providerPath.IsPropertyPath()) {
++        const TfToken primvarName = UsdGeomPrimvar::StripPrimvarsName(
++            valueKey.providerPath.GetNameToken());
++        invalidLocators->append(
++            HdPrimvarsSchema::GetDefaultLocator()
++                .Append(primvarName)
++                .Append(HdPrimvarSchemaTokens->primvarValue));
++        return;
++    }
++    _GetXformableAdapter().InvalidatePrimData(
++        primPath, valueKey, invalidLocators);
++}
++
++PXR_NAMESPACE_CLOSE_SCOPE
+diff --git a/pxr/usdImaging/usdExecImaging/gprimPrimAdapter.h b/pxr/usdImaging/usdExecImaging/gprimPrimAdapter.h
+new file mode 100644
+--- /dev/null
++++ b/pxr/usdImaging/usdExecImaging/gprimPrimAdapter.h
+@@ -0,0 +1,48 @@
++//
++// Copyright 2026 Pixar
++//
++// Licensed under the terms set forth in the LICENSE.txt file available at
++// https://openusd.org/license.
++//
++#ifndef PXR_USD_IMAGING_USD_EXEC_IMAGING_GPRIM_PRIM_ADAPTER_H
++#define PXR_USD_IMAGING_USD_EXEC_IMAGING_GPRIM_PRIM_ADAPTER_H
++
++#include "pxr/pxr.h"
++
++#include "pxr/usdImaging/usdExecImaging/primAdapterInterface.h"
++
++PXR_NAMESPACE_OPEN_SCOPE
++
++/// Adapter for UsdGeomGprim prims that have connected primvars.
++///
++/// Images the Gprim's transform as the Xformable adapter does, and each
++/// primvar whose attribute has a connection according to its computed value.
++/// UsdImaging does not image a primvar that has no authored value, so the
++/// primvar's interpolation and role are provided too.
++///
++class UsdExecImaging_GprimPrimAdapter final
++    : public UsdExecImagingPrimAdapterInterface
++{
++public:
++    /// Returns true if \p prim has a primvar whose attribute has an authored
++    /// connection.
++    static bool HasConnectedPrimvars(const UsdPrim &prim);
++
++    void BuildRequest(
++        const UsdPrim &prim,
++        UsdExecImagingRequestBuilderInterface &requestBuilder) const override;
++
++    HdContainerDataSourceHandle GetPrimData(
++        const SdfPath &primPath,
++        const UsdExecImagingRequestAccessorInterfaceSharedPtr &requestAccessor)
++            const override;
++
++    void InvalidatePrimData(
++        const SdfPath &primPath,
++        const UsdExecImagingValueKey &valueKey,
++        HdDataSourceLocatorSet *invalidLocators) const override;
++};
++
++PXR_NAMESPACE_CLOSE_SCOPE
++
++#endif
+diff --git a/pxr/usdImaging/usdExecImaging/request.cpp b/pxr/usdImaging/usdExecImaging/request.cpp
+--- a/pxr/usdImaging/usdExecImaging/request.cpp
++++ b/pxr/usdImaging/usdExecImaging/request.cpp
+@@ -121,6 +121,19 @@
+     _system->ChangeTime(timeCode);
+ }
+ 
++bool
++UsdExecImaging_Request::HasValueKey(
++    const UsdExecImagingValueKey &valueKey) const
++{
++    return _valueKeyMap.valueKeyToIndexMap.count(valueKey) > 0;
++}
++
++UsdStageConstPtr
++UsdExecImaging_Request::GetStage() const
++{
++    return _stage;
++}
++
+ VtValue
+ UsdExecImaging_Request::GetComputedValue(const UsdExecImagingValueKey &valueKey)
+ {
+diff --git a/pxr/usdImaging/usdExecImaging/request.h b/pxr/usdImaging/usdExecImaging/request.h
+--- a/pxr/usdImaging/usdExecImaging/request.h
++++ b/pxr/usdImaging/usdExecImaging/request.h
+@@ -76,6 +76,8 @@
+ 
+     // Implements ExecUsdImagingRequestAccessorInterface.
+     VtValue GetComputedValue(const UsdExecImagingValueKey &valueKey) override;
++    bool HasValueKey(const UsdExecImagingValueKey &valueKey) const override;
++    UsdStageConstPtr GetStage() const override;
+ 
+     /// Returns a container data source for \p primPath that can access computed
+     /// values from this request.
+diff --git a/pxr/usdImaging/usdExecImaging/requestAccessorInterface.h b/pxr/usdImaging/usdExecImaging/requestAccessorInterface.h
+--- a/pxr/usdImaging/usdExecImaging/requestAccessorInterface.h
++++ b/pxr/usdImaging/usdExecImaging/requestAccessorInterface.h
+@@ -14,6 +14,7 @@
+ #include "pxr/usdImaging/usdExecImaging/api.h"
+ 
+ #include "pxr/base/vt/value.h"
++#include "pxr/usd/usd/common.h"
+ 
+ #include <memory>
+ 
+@@ -42,6 +43,14 @@
+     ///
+     virtual VtValue GetComputedValue(
+         const UsdExecImagingValueKey &valueKey) = 0;
++
++    /// Returns true if \p valueKey was added to the exec request.
++    ///
++    virtual bool HasValueKey(const UsdExecImagingValueKey &valueKey) const = 0;
++
++    /// Returns the stage the request computes values for.
++    ///
++    virtual UsdStageConstPtr GetStage() const = 0;
+ };
+ 
+ PXR_NAMESPACE_CLOSE_SCOPE
+diff --git a/pxr/usdImaging/usdExecImaging/skelAnimationPrimAdapter.cpp b/pxr/usdImaging/usdExecImaging/skelAnimationPrimAdapter.cpp
+new file mode 100644
+--- /dev/null
++++ b/pxr/usdImaging/usdExecImaging/skelAnimationPrimAdapter.cpp
+@@ -0,0 +1,102 @@
++//
++// Copyright 2026 Pixar
++//
++// Licensed under the terms set forth in the LICENSE.txt file available at
++// https://openusd.org/license.
++//
++#include "pxr/usdImaging/usdExecImaging/skelAnimationPrimAdapter.h"
++
++#include "pxr/usdImaging/usdExecImaging/computedDataSource.h"
++#include "pxr/usdImaging/usdExecImaging/requestAccessorInterface.h"
++#include "pxr/usdImaging/usdExecImaging/requestBuilderInterface.h"
++#include "pxr/usdImaging/usdExecImaging/valueKey.h"
++
++#include "pxr/base/gf/quatf.h"
++#include "pxr/base/gf/vec3f.h"
++#include "pxr/base/gf/vec3h.h"
++#include "pxr/base/vt/array.h"
++#include "pxr/exec/exec/builtinComputations.h"
++#include "pxr/imaging/hd/dataSource.h"
++#include "pxr/imaging/hd/dataSourceLocator.h"
++#include "pxr/imaging/hd/retainedDataSource.h"
++#include "pxr/usd/usd/attribute.h"
++#include "pxr/usd/usd/prim.h"
++#include "pxr/usd/usdSkel/animation.h"
++#include "pxr/usdImaging/usdSkelImaging/animationSchema.h"
++
++PXR_NAMESPACE_OPEN_SCOPE
++
++static UsdExecImagingValueKey
++_GetValueKey(const SdfPath &primPath, const TfToken &attributeName)
++{
++    return UsdExecImagingValueKey(
++        primPath.AppendProperty(attributeName),
++        ExecBuiltinComputations->computeValue);
++}
++
++void
++UsdExecImaging_SkelAnimationPrimAdapter::BuildRequest(
++    const UsdPrim &prim,
++    UsdExecImagingRequestBuilderInterface &requestBuilder) const
++{
++    // The computed values of the attributes that pose the joints.
++    const UsdSkelAnimation animation(prim);
++    requestBuilder.AddValueKey(animation.GetTranslationsAttr());
++    requestBuilder.AddValueKey(animation.GetRotationsAttr());
++    requestBuilder.AddValueKey(animation.GetScalesAttr());
++}
++
++HdContainerDataSourceHandle
++UsdExecImaging_SkelAnimationPrimAdapter::GetPrimData(
++    const SdfPath &primPath,
++    const UsdExecImagingRequestAccessorInterfaceSharedPtr &requestAccessor)
++        const
++{
++    // Produce a data source conforming to UsdSkelImagingAnimationSchema that
++    // only holds the computed members; the others (joints, blend shapes) keep
++    // coming from the UsdImagingStageSceneIndex.
++    return HdRetainedContainerDataSource::New(
++        UsdSkelImagingAnimationSchema::GetSchemaToken(),
++        UsdSkelImagingAnimationSchema::Builder()
++            .SetTranslations(
++                UsdExecImagingComputedTypedSampledDataSource<
++                    VtArray<GfVec3f>>::New(
++                        requestAccessor,
++                        _GetValueKey(
++                            primPath, UsdSkelTokens->translations)))
++            .SetRotations(
++                UsdExecImagingComputedTypedSampledDataSource<
++                    VtArray<GfQuatf>>::New(
++                        requestAccessor,
++                        _GetValueKey(
++                            primPath, UsdSkelTokens->rotations)))
++            .SetScales(
++                UsdExecImagingComputedTypedSampledDataSource<
++                    VtArray<GfVec3h>>::New(
++                        requestAccessor,
++                        _GetValueKey(
++                            primPath, UsdSkelTokens->scales)))
++            .Build());
++}
++
++void
++UsdExecImaging_SkelAnimationPrimAdapter::InvalidatePrimData(
++    const SdfPath &primPath,
++    const UsdExecImagingValueKey &valueKey,
++    HdDataSourceLocatorSet *const invalidLocators) const
++{
++    if (valueKey == _GetValueKey(primPath, UsdSkelTokens->translations)) {
++        invalidLocators->append(
++            UsdSkelImagingAnimationSchema::GetTranslationsLocator());
++    }
++    else if (valueKey == _GetValueKey(primPath, UsdSkelTokens->rotations)) {
++        invalidLocators->append(
++            UsdSkelImagingAnimationSchema::GetRotationsLocator());
++    }
++    else if (valueKey == _GetValueKey(primPath, UsdSkelTokens->scales)) {
++        invalidLocators->append(
++            UsdSkelImagingAnimationSchema::GetScalesLocator());
++    }
++}
++
++PXR_NAMESPACE_CLOSE_SCOPE
+diff --git a/pxr/usdImaging/usdExecImaging/skelAnimationPrimAdapter.h b/pxr/usdImaging/usdExecImaging/skelAnimationPrimAdapter.h
+new file mode 100644
+--- /dev/null
++++ b/pxr/usdImaging/usdExecImaging/skelAnimationPrimAdapter.h
+@@ -0,0 +1,44 @@
++//
++// Copyright 2026 Pixar
++//
++// Licensed under the terms set forth in the LICENSE.txt file available at
++// https://openusd.org/license.
++//
++#ifndef PXR_USD_IMAGING_USD_EXEC_IMAGING_SKEL_ANIMATION_PRIM_ADAPTER_H
++#define PXR_USD_IMAGING_USD_EXEC_IMAGING_SKEL_ANIMATION_PRIM_ADAPTER_H
++
++#include "pxr/pxr.h"
++
++#include "pxr/usdImaging/usdExecImaging/primAdapterInterface.h"
++
++PXR_NAMESPACE_OPEN_SCOPE
++
++/// Adapter for UsdSkelAnimation prims.
++///
++/// Images a UsdSkelAnimation according to the computed values of its
++/// translations, rotations and scales attributes. An attribute that has an
++/// attribute expression yields the expression's value; any other yields its
++/// resolved value.
++///
++class UsdExecImaging_SkelAnimationPrimAdapter final
++    : public UsdExecImagingPrimAdapterInterface
++{
++public:
++    void BuildRequest(
++        const UsdPrim &prim,
++        UsdExecImagingRequestBuilderInterface &requestBuilder) const override;
++
++    HdContainerDataSourceHandle GetPrimData(
++        const SdfPath &primPath,
++        const UsdExecImagingRequestAccessorInterfaceSharedPtr &requestAccessor)
++            const override;
++
++    void InvalidatePrimData(
++        const SdfPath &primPath,
++        const UsdExecImagingValueKey &valueKey,
++        HdDataSourceLocatorSet *invalidLocators) const override;
++};
++
++PXR_NAMESPACE_CLOSE_SCOPE
++
++#endif

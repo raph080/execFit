@@ -1,0 +1,25 @@
+{
+    "Plugins": [
+        {
+            "Name": "execFit",
+            "Type": "library",
+            "LibraryPath": "@PLUG_INFO_LIBRARY_PATH@",
+            "ResourcePath": "@PLUG_INFO_RESOURCE_PATH@",
+            "Root": "@PLUG_INFO_ROOT@",
+            "Info": {
+                "Exec": {
+                    "Schemas": {
+                        "FitAim": {"allowsPluginComputations": true},
+                        "FitBlend": {"allowsPluginComputations": true},
+                        "FitIkController": {"allowsPluginComputations": true},
+                        "FitMuscleAPI": {"allowsPluginComputations": true},
+                        "FitMuscleActivation": {"allowsPluginComputations": true},
+                        "FitFollow": {"allowsPluginComputations": true},
+                        "FitSkelAnimation": {"allowsPluginComputations": true},
+                        "FitSkelJointAPI": {"allowsPluginComputations": true}
+                    }
+                }
+            }
+        }
+    ]
+}
