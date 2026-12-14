@@ -55,7 +55,7 @@ full character's does.
 | `MuscleActivation.avars:*` | How hard each muscle works, 0 to 1 |
 | `Cam/Rig/Controls/Camera.avars:*` | The camera: tilt, pan, roll, and where it stands in the world (FK, no switch) |
 
-<p align="center"><img src="docs/images/leg.png" width="400" alt="The leg of examples/leg: on the left curled, the knee folded behind; on the right squatting over its ankle, which stays on the ground"></p>
+<p align="center"><img src="images/leg.png" width="400" alt="The leg of examples/leg: on the left curled, the knee folded behind; on the right squatting over its ankle, which stays on the ground"></p>
 
 *`examples/leg/`. Left, frame 18: FK, the knee's curve folds the leg to 110 degrees and the hamstrings work. Right,
 frame 56: IK, the hip is 27 cm down while the ankle stays on its handle, at rest on the ground, and the quadriceps is

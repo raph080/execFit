@@ -89,15 +89,15 @@ ExecIr a little further to get the flexibility we needed. This project introduce
 `FitIkController`, `FitFollow`, `FitAim`, `FitBlend`, `FitSkelJointAPI`, `FitSkelAnimation`, `FitMuscleAPI`,
 `FitMuscleActivation`.
 
-More info in [EXECFIT.md](EXECFIT.md).
+More info in [EXECFIT.md](docs/EXECFIT.md).
 
 ## The journey continues ...
 
 | Page | What |
 |---|---|
-| [Getting started](GETTING_STARTED.md) | Build, open the leg in usdview, run the tests |
-| [How the rig is built](EXECFIT.md) | A shot file by file, the parts, who drives what, where things are |
-| [The OpenUSD patch](OPENUSD_PATCH.md) | What OpenUSD 26.11 does not draw yet, and the two adapters that fix it |
+| [Getting started](docs/GETTING_STARTED.md) | Build, open the leg in usdview, run the tests |
+| [How the rig is built](docs/EXECFIT.md) | A shot file by file, the parts, who drives what, where things are |
+| [The OpenUSD patch](docs/OPENUSD_PATCH.md) | What OpenUSD 26.11 does not draw yet, and the two adapters that fix it |
 
 ## The team behind it
 

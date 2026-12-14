@@ -29,7 +29,7 @@ flowchart LR
 
 Dashed: computed, but nothing hands it to Hydra.
 
-![The figure at the same frame four times, the bar at its shoulders: standing dark, squatting dark, standing with orange muscles, squatting with orange muscles](docs/images/patch.png)
+![The figure at the same frame four times, the bar at its shoulders: standing dark, squatting dark, standing with orange muscles, squatting with orange muscles](images/patch.png)
 
 *The full character (not published), frame 18. Without an adapter, what it brings stays at rest. The bar moves in all
 four: it is a rigid prim.*

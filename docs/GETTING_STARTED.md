@@ -27,7 +27,7 @@ In each new terminal, from `build/`:
 
     usdview ../examples/leg/shot.usda
 
-<p align="center"><img src="docs/images/usdview.webp" width="400" alt="The leg playing in usdview, Leg_Upper selected; the Fit > Pose window shows its avars as sliders, the thigh tipping back in the curl, then the switch to IK and the hip going down in the squat"></p>
+<p align="center"><img src="images/usdview.webp" width="400" alt="The leg playing in usdview, Leg_Upper selected; the Fit > Pose window shows its avars as sliders, the thigh tipping back in the curl, then the switch to IK and the hip going down in the squat"></p>
 
 **Fit > Pose** shows the avars of the joint selected in the prim browser (an IK handle is a joint too), at the current
 frame. Moving a slider, or picking FK or IK, poses it in usdview's session layer, never in its files; ↺ Clear edits gives
